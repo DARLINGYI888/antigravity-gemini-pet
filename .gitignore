@@ -1,0 +1,7 @@
+node_modules/
+.daemon.pid
+.spawn.lock
+.last-hook.json
+.ls-env.json
+.DS_Store
+*.log

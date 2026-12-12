@@ -1,0 +1,12 @@
+{
+  "name": "gemini-pet",
+  "displayName": "小猫娘",
+  "version": "1.0.0",
+  "description": "Google Antigravity 专属小猫娘桌面宠物插件：紫粉渐变异色瞳猫娘全套透明动画、星罐 6 档实时剩余额度监控、工作状态原生联动、物理拖拽甩抛与一体化桌宠设置中心。",
+  "logo": "assets/logo.png",
+  "suggestedPrompts": [
+    "让小猫娘展示当前 Antigravity 剩余额度",
+    "打开小猫娘桌宠设置页面",
+    "让小猫娘做个可爱动作并打个招呼"
+  ]
+}
