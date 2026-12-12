@@ -194,6 +194,10 @@ async function listenWithScan(server, startPort = 3080, limit = 25) {
 async function main() {
   const DSH_HOME = resolveDshHome();
   process.env.DSH_HOME = DSH_HOME;
+  try {
+    mkdirSync(DSH_HOME, { recursive: true });
+    process.chdir(DSH_HOME);
+  } catch {}
   const electronPath = resolveElectronPath();
   if (electronPath) process.env.DSH_PET_ELECTRON_PATH = electronPath;
   process.env.DSH_PET_TRAY_ICON = join(PLUGIN_ROOT, 'assets', 'logo.png');
@@ -508,9 +512,14 @@ async function main() {
   process.on('SIGINT', () => shutdown('SIGINT'));
   process.on('SIGTERM', () => shutdown('SIGTERM'));
 
-  // Auto-exit if Antigravity stays closed for 2 consecutive checks (~30s)
+  // Auto-exit if plugin is uninstalled or Antigravity stays closed for 2 consecutive checks (~30s)
   let missCount = 0;
   const watchTimer = setInterval(() => {
+    if (!existsSync(join(PLUGIN_ROOT, 'plugin.json'))) {
+      clearInterval(watchTimer);
+      shutdown('plugin uninstalled');
+      return;
+    }
     if (isAntigravityRunning()) {
       missCount = 0;
     } else {

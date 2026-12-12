@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -68,7 +68,9 @@ function ensureHost() {
     }
     writeFileSync(SPAWN_LOCK, String(Date.now()), 'utf8');
   } catch {}
+  try { mkdirSync(DSH_HOME, { recursive: true }); } catch {}
   const child = spawn(process.execPath, [HOST_SCRIPT], {
+    cwd: DSH_HOME,
     env: { ...process.env, DSH_HOME },
     detached: true,
     stdio: 'ignore',
