@@ -43,7 +43,6 @@ export function resolveDshPetIndex(dshHome) {
     join(PLUGIN_ROOT, 'node_modules', 'dsh-pet', 'lib', 'index.js'),
     join(dshHome, 'profiles', 'desktop', 'node_modules', 'dsh-pet', 'lib', 'index.js'),
     join(homedir(), '.dsh', 'profiles', 'desktop', 'node_modules', 'dsh-pet', 'lib', 'index.js'),
-    join(homedir(), '.dsh', 'profiles', 'web', 'node_modules', 'dsh-pet', 'lib', 'index.js'),
   ].filter(Boolean);
   for (const p of candidates) {
     if (existsSync(p)) return p;
@@ -165,7 +164,7 @@ function ensureSettingsMenuLabel(dshPetRoot) {
   } catch {}
 }
 
-async function listenWithScan(server, startPort = 3080, limit = 25) {
+async function listenWithScan(server, startPort = 3090, limit = 25) {
   for (let i = 0; i < limit; i++) {
     const port = startPort + i;
     try {
@@ -188,7 +187,7 @@ async function listenWithScan(server, startPort = 3080, limit = 25) {
       throw err;
     }
   }
-  throw new Error('No free port available for antigravity-dsh-pet host');
+  throw new Error('No free port available for antigravity-gemini-pet host');
 }
 
 async function main() {
@@ -229,7 +228,7 @@ async function main() {
 
   const indexPath = resolveDshPetIndex(DSH_HOME);
   if (!indexPath) {
-    console.error('[antigravity-dsh-pet] Could not locate dsh-pet/lib/index.js. Run `npm install` or set DSH_HOME.');
+    console.error('[antigravity-gemini-pet] Could not locate dsh-pet/lib/index.js. Run `npm install` or set DSH_HOME.');
     cleanupPid();
     process.exit(1);
   }
@@ -262,9 +261,9 @@ async function main() {
   };
 
   const logger = {
-    info: (msg) => console.log(`[agy-dsh-pet] INFO  ${msg}`),
-    warn: (msg) => console.warn(`[agy-dsh-pet] WARN  ${msg}`),
-    error: (msg) => console.error(`[agy-dsh-pet] ERROR ${msg}`),
+    info: (msg) => console.log(`[agy-gemini-pet] INFO  ${msg}`),
+    warn: (msg) => console.warn(`[agy-gemini-pet] WARN  ${msg}`),
+    error: (msg) => console.error(`[agy-gemini-pet] ERROR ${msg}`),
     debug: () => {},
   };
 
@@ -460,6 +459,31 @@ async function main() {
       return sendJson(res, 403, { error: 'unauthorized' });
     }
 
+    // Intercept config reset so it restores the Gemini catgirl default config instead of dsh-pet's maid default
+    if (pathname === '/dsh-pet-7340/config' && method === 'POST') {
+      const defaultConfigPath = join(PLUGIN_ROOT, 'assets', 'default-config.jsonc');
+      if (existsSync(defaultConfigPath)) {
+        try {
+          const defaultRaw = readFileSync(defaultConfigPath, 'utf8');
+          mkdirSync(runtimeDir, { recursive: true });
+          writeFileSync(join(runtimeDir, 'main-config.jsonc'), defaultRaw, 'utf8');
+          const r = await fetch(`http://127.0.0.1:${actualPort}/dsh-pet-7340/config?force=1`, {
+            method: 'PUT',
+            headers: {
+              'content-type': 'application/json',
+              'x-dsh-pet-token': token,
+            },
+            body: defaultRaw,
+          });
+          const data = await r.json().catch(() => ({}));
+          sendJson(res, r.status, data);
+        } catch (err) {
+          sendJson(res, 500, { error: err instanceof Error ? err.message : String(err) });
+        }
+        return;
+      }
+    }
+
     const matched = routes.find((r) => matchesRoute(r, pathname));
     if (matched) {
       try {
@@ -494,6 +518,13 @@ async function main() {
     ),
     { encoding: 'utf8', mode: 0o600 }
   );
+
+  // Seed catgirl default config on first run so engine never falls back to dsh-pet's maid defaults
+  const mainConfigFile = join(runtimeDir, 'main-config.jsonc');
+  const defaultConfigPath = join(PLUGIN_ROOT, 'assets', 'default-config.jsonc');
+  if (!existsSync(mainConfigFile) && existsSync(defaultConfigPath)) {
+    writeFileSync(mainConfigFile, readFileSync(defaultConfigPath, 'utf8'), 'utf8');
+  }
 
   // Mount dsh-pet host plugin on our Antigravity-native ctx
   apply(ctx);
@@ -532,10 +563,10 @@ async function main() {
   }, 15000);
   watchTimer.unref();
 
-  logger.info(`Antigravity dsh-pet host listening on http://127.0.0.1:${actualPort}`);
+  logger.info(`Antigravity gemini-pet host listening on http://127.0.0.1:${actualPort}`);
 }
 
 main().catch((err) => {
-  console.error('[agy-dsh-pet] fatal:', err);
+  console.error('[agy-gemini-pet] fatal:', err);
   process.exit(1);
 });

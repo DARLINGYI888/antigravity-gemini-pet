@@ -142,17 +142,17 @@ async function main() {
 
   if (cmd === 'start') {
     const rt = ensureHost();
-    console.log(rt ? `already running on port ${rt.port} (pid ${rt.pid})` : 'starting antigravity dsh-pet host...');
+    console.log(rt ? `already running on port ${rt.port} (pid ${rt.pid})` : 'starting antigravity gemini-pet host...');
     return;
   }
   if (cmd === 'stop') {
     const rt = readRuntime();
     if (!rt) {
-      console.log('dsh-pet is not running');
+      console.log('gemini-pet is not running');
       return;
     }
     await postHost(rt, '/shutdown', {});
-    console.log('stopped dsh-pet');
+    console.log('stopped gemini-pet');
     return;
   }
   if (cmd === 'status') {

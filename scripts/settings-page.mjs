@@ -112,14 +112,14 @@ export const SETTINGS_PAGE_HTML = `<!doctype html>
           <legend>本机模型连接（用于右键「对话」与「碎碎念」）</legend>
           <label for="protocol">接口协议</label>
           <select id="protocol" name="protocol">
-            <option value="openai-compatible">OpenAI 兼容（DeepSeek / OpenAI / 中转站）</option>
+            <option value="openai-compatible">OpenAI 兼容（OpenAI / Gemini 代理 / 中转站）</option>
             <option value="anthropic">Anthropic</option>
           </select>
           <label for="baseUrl">接口地址（Base URL）</label>
-          <input id="baseUrl" name="baseUrl" type="url" placeholder="https://api.deepseek.com/v1" maxlength="2048" spellcheck="false">
+          <input id="baseUrl" name="baseUrl" type="url" placeholder="https://api.openai.com/v1" maxlength="2048" spellcheck="false">
           <p class="hint">填写基础接口地址（通常以 /v1 结尾），不要把密钥放进地址。</p>
           <label for="model">模型名称</label>
-          <input id="model" name="model" type="text" maxlength="200" placeholder="例如 deepseek-chat / gpt-4o-mini" spellcheck="false">
+          <input id="model" name="model" type="text" maxlength="200" placeholder="例如 gemini-2.5-flash / gpt-4o-mini" spellcheck="false">
           <div class="key-heading">
             <label for="apiKey">API 密钥</label>
             <span id="key-state" class="hint">尚未读取</span>
@@ -332,13 +332,13 @@ export const SETTINGS_PAGE_JS = `'use strict';
           </div>
         </div>
         <div class="switches">
-          <label class="check"><input data-f="balanceEnabled" type="checkbox" \${pet.balanceEnabled !== false ? 'checked' : ''}>额度展示与钱袋动画</label>
+          <label class="check"><input data-f="balanceEnabled" type="checkbox" \${pet.balanceEnabled !== false ? 'checked' : ''}>额度展示与星罐动画</label>
           <label class="check"><input data-f="workStatusEnabled" type="checkbox" \${pet.workStatusEnabled !== false ? 'checked' : ''}>Antigravity 工作状态联动</label>
           <label class="check"><input data-f="whisperEnabled" type="checkbox" \${pet.whisperEnabled === true ? 'checked' : ''}>允许碎碎念</label>
           <label class="check"><input data-f="fixedEnabled" type="checkbox" \${pet.fixedEnabled === true ? 'checked' : ''}>固定位置（不自己乱走）</label>
         </div>
         <label>专属人设提示词（留空使用默认小猫娘人设）</label>
-        <textarea data-f="whisperPrompt" placeholder="例如：你是主人桌面上的Q版蓝发小女仆，温柔乖巧带点俏皮…">\${escapeHtml(pet.whisperPrompt || '')}</textarea>
+        <textarea data-f="whisperPrompt" placeholder="例如：你是住在屏幕角落的紫发异色瞳小猫娘，对世界充满好奇，略带呆萌…">\${escapeHtml(pet.whisperPrompt || '')}</textarea>
       \`;
 
       const delBtn = card.querySelector('.btn-del-pet');
@@ -465,7 +465,7 @@ export const SETTINGS_PAGE_JS = `'use strict';
   }
 
   async function resetPetConfig(statusElId) {
-    if (!confirm('确定要恢复 dsh-pet 默认配置吗？这会覆盖当前 main-config.jsonc 并重启桌宠窗口。')) return;
+    if (!confirm('确定要恢复小猫娘默认配置吗？这会覆盖当前配置并重启桌宠窗口。')) return;
     setStatus(statusElId, '正在恢复默认配置…');
     try {
       const updated = await api('/dsh-pet-7340/config', 'POST', {});

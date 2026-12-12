@@ -101,7 +101,7 @@ export async function fetchAntigravityQuota() {
     throw new Error('Antigravity 未返回有效模型额度');
   }
 
-  // Use the lowest remaining group for the 6-tier wallet animation (most urgent warning)
+  // Use the lowest remaining group for the 6-tier star-jar animation (most urgent warning)
   const minPct = Math.min(...pcts);
 
   return {

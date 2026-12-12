@@ -3,7 +3,7 @@ const SHIMS = {
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 export function resolveDshHome() {
-  return process.env.DSH_HOME || join(homedir(), '.dsh');
+  return process.env.DSH_HOME || join(homedir(), '.agy-gemini-pet');
 }
 `,
   '@deepseek-ai/dsh-credentials': `
