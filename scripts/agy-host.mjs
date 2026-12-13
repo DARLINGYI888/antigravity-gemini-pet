@@ -2,9 +2,9 @@ import { register } from 'node:module';
 import { createServer } from 'node:http';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { fetchAntigravityQuota } from './quota.mjs';
 import { createLocalAiService } from './ai-service.mjs';
@@ -22,14 +22,14 @@ export function resolveDshHome() {
   return process.env.DSH_HOME || join(homedir(), '.agy-gemini-pet');
 }
 
-export function resolveElectronPath() {
+export function resolveElectronPath(dshHome = resolveDshHome()) {
   if (process.env.DSH_PET_ELECTRON_PATH && existsSync(process.env.DSH_PET_ELECTRON_PATH)) {
     return process.env.DSH_PET_ELECTRON_PATH;
   }
   const exe = process.platform === 'win32' ? 'electron.exe' : 'electron';
   const candidates = [
+    join(dshHome, 'electron', exe),
     join(homedir(), '.dsh', 'electron', exe),
-    join(homedir(), '.agy-gemini-pet', 'electron', exe),
   ];
   for (const p of candidates) {
     if (existsSync(p)) return p;
@@ -37,17 +37,55 @@ export function resolveElectronPath() {
   return '';
 }
 
+function bootstrapIsolatedRuntime(dshHome) {
+  const srcRoot = join(homedir(), '.dsh', 'profiles', 'desktop', 'node_modules', 'dsh-pet');
+  const srcIndex = join(srcRoot, 'lib', 'index.js');
+  if (!existsSync(srcIndex)) return null;
+
+  const dstRoot = join(dshHome, 'runtime', 'dsh-pet');
+  try {
+    mkdirSync(dstRoot, { recursive: true });
+    for (const entry of ['lib', 'runtime', 'scripts', 'package.json', 'LICENSE', 'cordis.patch.yml', 'node_modules']) {
+      const from = join(srcRoot, entry);
+      if (existsSync(from)) cpSync(from, join(dstRoot, entry), { recursive: true, force: true });
+    }
+    const srcAssets = join(srcRoot, 'assets');
+    const dstAssets = join(dstRoot, 'assets');
+    mkdirSync(join(dstAssets, 'webm'), { recursive: true });
+    if (existsSync(srcAssets)) {
+      for (const name of readdirSync(srcAssets)) {
+        if (name === 'webm') continue;
+        cpSync(join(srcAssets, name), join(dstAssets, name), { recursive: true, force: true });
+      }
+    }
+    const hoistedRoot = dirname(srcRoot);
+    const dstNm = join(dstRoot, 'node_modules');
+    mkdirSync(dstNm, { recursive: true });
+    for (const dep of ['@andresaya', '@electron', '@electron-internal', 'zod', 'openai', '@anthropic-ai']) {
+      const from = join(hoistedRoot, dep);
+      const to = join(dstNm, dep);
+      if (!existsSync(to) && existsSync(from)) {
+        cpSync(from, to, { recursive: true, force: true });
+      }
+    }
+    const dstIndex = join(dstRoot, 'lib', 'index.js');
+    return existsSync(dstIndex) ? dstIndex : null;
+  } catch {
+    return null;
+  }
+}
+
 export function resolveDshPetIndex(dshHome) {
   const candidates = [
     process.env.DSH_PET_INDEX,
+    join(dshHome, 'runtime', 'dsh-pet', 'lib', 'index.js'),
     join(PLUGIN_ROOT, 'node_modules', 'dsh-pet', 'lib', 'index.js'),
     join(dshHome, 'profiles', 'desktop', 'node_modules', 'dsh-pet', 'lib', 'index.js'),
-    join(homedir(), '.dsh', 'profiles', 'desktop', 'node_modules', 'dsh-pet', 'lib', 'index.js'),
   ].filter(Boolean);
   for (const p of candidates) {
     if (existsSync(p)) return p;
   }
-  return null;
+  return bootstrapIsolatedRuntime(dshHome);
 }
 
 function isPidAlive(pid) {
@@ -121,19 +159,46 @@ function matchesRoute(route, pathname) {
 }
 
 /**
- * Idempotently teach dsh-pet's Electron desktop helper to label the first
- * context-menu item as「桌宠设置」when launched by Antigravity host
- * (DSH_PET_SITE_URL contains /standalone-ai/), while leaving DSH Desktop
- * ('打开软件') and dsh web ('打开网站') completely untouched.
+ * Idempotently patch our isolated dsh-pet Electron helper copy so it:
+ * 1) uses an isolated Chromium userData profile (DSH_PET_USER_DATA_DIR) and AppUserModelID (DSH_PET_APP_ID),
+ * 2) shows our plugin's tray icon/tooltip (DSH_PET_TRAY_ICON / DSH_PET_TRAY_TOOLTIP),
+ * 3) labels the first context-menu item as「桌宠设置」in standalone mode.
+ * Never mutates anything under ~/.dsh.
  */
 function ensureSettingsMenuLabel(dshPetRoot) {
   try {
-    const mainJs = join(dshPetRoot, 'runtime', 'electron-helper', 'main.js');
+    const resolvedRoot = resolve(dshPetRoot).toLowerCase();
+    const dshRoot = resolve(join(homedir(), '.dsh')).toLowerCase();
+    if (resolvedRoot === dshRoot || resolvedRoot.startsWith(dshRoot + '\\') || resolvedRoot.startsWith(dshRoot + '/')) {
+      return;
+    }
+
+    const helperDir = join(dshPetRoot, 'runtime', 'electron-helper');
+    const mainJs = join(helperDir, 'main.js');
     if (existsSync(mainJs)) {
       const src = readFileSync(mainJs, 'utf8');
+      let next = src;
+      const oldAppId = "app.setAppUserModelId(APP_MODE ? 'com.dsh.pet.app' : 'com.dsh.pet.helper');";
+      const newAppId = "app.setAppUserModelId(process.env.DSH_PET_APP_ID || (APP_MODE ? 'com.dsh.pet.app' : 'com.dsh.pet.helper'));";
+      if (next.includes(oldAppId)) next = next.replace(oldAppId, newAppId);
+
+      const oldUserData = "if (APP_MODE) app.setPath('userData', path.join(app.getPath('appData'), 'dsh-pet'));";
+      const newUserData = "if (process.env.DSH_PET_USER_DATA_DIR) app.setPath('userData', process.env.DSH_PET_USER_DATA_DIR);\nelse if (APP_MODE) app.setPath('userData', path.join(app.getPath('appData'), 'dsh-pet'));";
+      if (next.includes(oldUserData)) {
+        next = next.replace(oldUserData, newUserData);
+      } else if (!next.includes('DSH_PET_USER_DATA_DIR')) {
+        const setNameLine = "app.setName('dsh-pet-electron-helper');";
+        if (next.includes(setNameLine)) {
+          next = next.replace(
+            setNameLine,
+            setNameLine + "\nif (process.env.DSH_PET_USER_DATA_DIR) app.setPath('userData', process.env.DSH_PET_USER_DATA_DIR);"
+          );
+        }
+      }
+
+      // Legacy dsh-pet < 0.4.14 compatibility
       const oldLine = "const OPEN_TARGET = process.env.DSH_PET_OPEN_TARGET === 'desktop' ? 'desktop' : 'site';";
       const newLine = "const OPEN_TARGET = process.env.DSH_PET_OPEN_TARGET === 'desktop' ? 'desktop' : (process.env.DSH_PET_SITE_URL || '').includes('/standalone-ai/') ? 'settings' : 'site';";
-      let next = src;
       if (next.includes(oldLine)) next = next.replace(oldLine, newLine);
       const oldTray = "const file = path.join(__dirname, '..', '..', 'assets', 'logo.png');";
       const newTray = "const file = process.env.DSH_PET_TRAY_ICON || path.join(__dirname, '..', '..', 'assets', 'logo.png');";
@@ -143,23 +208,43 @@ function ensureSettingsMenuLabel(dshPetRoot) {
       if (next.includes(oldTip)) next = next.replace(oldTip, newTip);
       if (next !== src) writeFileSync(mainJs, next, 'utf8');
     }
-    const constantsJs = join(dshPetRoot, 'runtime', 'electron-helper', 'constants.js');
+
+    // dsh-pet >= 0.4.14 modular tray & menu
+    const trayJs = join(helperDir, 'main', 'tray.js');
+    if (existsSync(trayJs)) {
+      const src = readFileSync(trayJs, 'utf8');
+      let next = src;
+      const oldTray = "const file = path.join(helperDir, '..', '..', 'assets', 'logo.png');";
+      const newTray = "const file = process.env.DSH_PET_TRAY_ICON || path.join(helperDir, '..', '..', 'assets', 'logo.png');";
+      if (next.includes(oldTray)) next = next.replace(oldTray, newTray);
+      const oldTip = "tray.setToolTip('dsh-pet 桌面宠物');";
+      const newTip = "tray.setToolTip(process.env.DSH_PET_TRAY_TOOLTIP || 'dsh-pet 桌面宠物');";
+      if (next.includes(oldTip)) next = next.replace(oldTip, newTip);
+      if (next !== src) writeFileSync(trayJs, next, 'utf8');
+    }
+
+    const menuJs = join(helperDir, 'sprite', 'menu.js');
+    if (existsSync(menuJs)) {
+      const src = readFileSync(menuJs, 'utf8');
+      const oldLabel = "const OPEN_LABEL = { desktop: '打开软件', standalone: '打开 AI 设置', web: '打开网站' };";
+      const newLabel = "const OPEN_LABEL = { desktop: '打开软件', standalone: '桌宠设置', web: '打开网站' };";
+      if (src.includes(oldLabel)) writeFileSync(menuJs, src.replace(oldLabel, newLabel), 'utf8');
+    }
+
+    // Legacy dsh-pet < 0.4.14 constants.js & sprite.js
+    const constantsJs = join(helperDir, 'constants.js');
     if (existsSync(constantsJs)) {
       const src = readFileSync(constantsJs, 'utf8');
       const oldLine = "const OPEN_TARGET = params.get('openTarget') === 'desktop' ? 'desktop' : 'site';";
       const newLine = "const OPEN_TARGET = params.get('openTarget') === 'desktop' ? 'desktop' : params.get('openTarget') === 'settings' ? 'settings' : 'site';";
-      if (src.includes(oldLine)) {
-        writeFileSync(constantsJs, src.replace(oldLine, newLine), 'utf8');
-      }
+      if (src.includes(oldLine)) writeFileSync(constantsJs, src.replace(oldLine, newLine), 'utf8');
     }
-    const spriteJs = join(dshPetRoot, 'runtime', 'electron-helper', 'sprite.js');
+    const spriteJs = join(helperDir, 'sprite.js');
     if (existsSync(spriteJs)) {
       const src = readFileSync(spriteJs, 'utf8');
       const oldLine = "label: OPEN_TARGET === 'desktop' ? '打开软件' : '打开网站',";
       const newLine = "label: OPEN_TARGET === 'desktop' ? '打开软件' : OPEN_TARGET === 'settings' ? '桌宠设置' : '打开网站',";
-      if (src.includes(oldLine)) {
-        writeFileSync(spriteJs, src.replace(oldLine, newLine), 'utf8');
-      }
+      if (src.includes(oldLine)) writeFileSync(spriteJs, src.replace(oldLine, newLine), 'utf8');
     }
   } catch {}
 }
@@ -197,8 +282,10 @@ async function main() {
     mkdirSync(DSH_HOME, { recursive: true });
     process.chdir(DSH_HOME);
   } catch {}
-  const electronPath = resolveElectronPath();
+  const electronPath = resolveElectronPath(DSH_HOME);
   if (electronPath) process.env.DSH_PET_ELECTRON_PATH = electronPath;
+  process.env.DSH_PET_USER_DATA_DIR = join(DSH_HOME, 'electron-profile');
+  process.env.DSH_PET_APP_ID = 'com.antigravity.gemini.pet';
   process.env.DSH_PET_TRAY_ICON = join(PLUGIN_ROOT, 'assets', 'logo.png');
   process.env.DSH_PET_TRAY_TOOLTIP = '小猫娘 · Antigravity 桌宠';
 
@@ -281,6 +368,19 @@ async function main() {
     },
     provide(name, value) {
       services.set(name, value);
+      if (name === 'petApi7340' && value?.balance?.register) {
+        try {
+          const unregister = value.balance.register({
+            id: 'antigravity',
+            name: 'Antigravity',
+            fetch: fetchAntigravityQuota,
+          });
+          disposers.push(unregister);
+          logger.info('registered native Antigravity quota provider');
+        } catch (err) {
+          logger.warn(`failed to register Antigravity quota provider: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }
       return () => {
         if (services.get(name) === value) services.delete(name);
       };
@@ -527,18 +627,8 @@ async function main() {
   }
 
   // Mount dsh-pet host plugin on our Antigravity-native ctx
+  // (Antigravity quota provider is registered automatically inside ctx.provide('petApi7340') before initial poll)
   apply(ctx);
-
-  // Register Antigravity quota provider natively into dsh-pet's balance registry
-  const petApi = ctx.get('petApi7340');
-  if (petApi?.balance?.register) {
-    const unregister = petApi.balance.register({
-      id: 'antigravity',
-      fetch: fetchAntigravityQuota,
-    });
-    disposers.push(unregister);
-    logger.info('registered native Antigravity quota provider');
-  }
 
   process.on('SIGINT', () => shutdown('SIGINT'));
   process.on('SIGTERM', () => shutdown('SIGTERM'));
