@@ -1,7 +1,7 @@
 import { register } from 'node:module';
 import { createServer } from 'node:http';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
-import { execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -99,9 +99,9 @@ function isPidAlive(pid) {
 }
 
 function findAntigravityMainPid() {
-  try {
+  return new Promise((resolvePid) => {
     if (process.platform === 'win32') {
-      const out = execFileSync(
+      execFile(
         'powershell.exe',
         [
           '-NoProfile',
@@ -109,17 +109,21 @@ function findAntigravityMainPid() {
           '-Command',
           "Get-CimInstance Win32_Process -Filter \"Name='Antigravity.exe'\" | Where-Object { $_.CommandLine -notmatch '--type=|sidecar_sdk' } | Select-Object -First 1 -ExpandProperty ProcessId",
         ],
-        { encoding: 'utf8', windowsHide: true, timeout: 4000 }
-      ).trim();
-      const pid = Number(out);
-      return Number.isInteger(pid) && pid > 0 ? pid : 0;
+        { encoding: 'utf8', windowsHide: true, timeout: 4000 },
+        (err, stdout) => {
+          if (err) return resolvePid(0);
+          const pid = Number(String(stdout || '').trim());
+          resolvePid(Number.isInteger(pid) && pid > 0 ? pid : 0);
+        }
+      );
+      return;
     }
-    const out = execFileSync('pgrep', ['-f', 'Antigravity'], { encoding: 'utf8', timeout: 3000 }).trim();
-    const first = Number(out.split(/\s+/)[0]);
-    return Number.isInteger(first) && first > 0 ? first : 0;
-  } catch {
-    return 0;
-  }
+    execFile('pgrep', ['-f', 'Antigravity'], { encoding: 'utf8', timeout: 3000 }, (err, stdout) => {
+      if (err) return resolvePid(0);
+      const first = Number(String(stdout || '').trim().split(/\s+/)[0]);
+      resolvePid(Number.isInteger(first) && first > 0 ? first : 0);
+    });
+  });
 }
 
 function sendJson(res, status, body) {
@@ -181,6 +185,8 @@ function ensureSettingsMenuLabel(dshPetRoot) {
     }
 
     const helperDir = join(dshPetRoot, 'runtime', 'electron-helper');
+    const patchMarker = join(helperDir, '.agy-patched-v2');
+    if (existsSync(patchMarker)) return;
     const mainJs = join(helperDir, 'main.js');
     if (existsSync(mainJs)) {
       const src = readFileSync(mainJs, 'utf8');
@@ -253,6 +259,7 @@ function ensureSettingsMenuLabel(dshPetRoot) {
       const newLine = "label: OPEN_TARGET === 'desktop' ? '打开软件' : OPEN_TARGET === 'settings' ? '桌宠设置' : '打开网站',";
       if (src.includes(oldLine)) writeFileSync(spriteJs, src.replace(oldLine, newLine), 'utf8');
     }
+    writeFileSync(patchMarker, 'ok', 'utf8');
   } catch {}
 }
 
@@ -641,10 +648,36 @@ async function main() {
   process.on('SIGINT', () => shutdown('SIGINT'));
   process.on('SIGTERM', () => shutdown('SIGTERM'));
 
-  // Track Antigravity's main browser PID directly so exiting Antigravity closes the pet within ~2s
-  // (ignoring lingering sidecar_sdk Antigravity.exe processes, with zero per-tick subprocess overhead).
-  let trackedMainPid = findAntigravityMainPid();
+  // Track Antigravity's main browser PID asynchronously so startup never blocks Electron's first frame,
+  // while exiting Antigravity closes the pet within ~2s (ignoring lingering sidecar_sdk processes).
+  let trackedMainPid = 0;
   let missCount = 0;
+  let probing = false;
+  const probeAsync = async () => {
+    if (probing) return;
+    probing = true;
+    try {
+      const nextPid = await findAntigravityMainPid();
+      if (nextPid > 0) {
+        trackedMainPid = nextPid;
+        missCount = 0;
+      } else if (trackedMainPid > 0) {
+        clearInterval(watchTimer);
+        shutdown('Antigravity exited');
+      } else {
+        missCount += 1;
+        if (missCount >= 3) {
+          clearInterval(watchTimer);
+          shutdown('Antigravity exited');
+        }
+      }
+    } finally {
+      probing = false;
+    }
+  };
+  const initProbeTimer = setTimeout(() => void probeAsync(), 1500);
+  initProbeTimer.unref();
+
   const watchTimer = setInterval(() => {
     if (!existsSync(join(PLUGIN_ROOT, 'plugin.json'))) {
       clearInterval(watchTimer);
@@ -656,29 +689,10 @@ async function main() {
         missCount = 0;
         return;
       }
-      // Tracked main process exited; re-probe once in case Antigravity restarted under a new PID
-      const nextPid = findAntigravityMainPid();
-      if (nextPid > 0) {
-        trackedMainPid = nextPid;
-        missCount = 0;
-        return;
-      }
-      clearInterval(watchTimer);
-      shutdown('Antigravity exited');
+      void probeAsync();
       return;
     }
-    // No main PID captured yet at startup; re-probe and exit if Antigravity isn't running
-    const foundPid = findAntigravityMainPid();
-    if (foundPid > 0) {
-      trackedMainPid = foundPid;
-      missCount = 0;
-    } else {
-      missCount += 1;
-      if (missCount >= 3) {
-        clearInterval(watchTimer);
-        shutdown('Antigravity exited');
-      }
-    }
+    void probeAsync();
   }, 2000);
   watchTimer.unref();
 
