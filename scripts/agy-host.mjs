@@ -172,8 +172,9 @@ function matchesRoute(route, pathname) {
 /**
  * Idempotently patch our isolated dsh-pet Electron helper copy so it:
  * 1) uses an isolated Chromium userData profile (DSH_PET_USER_DATA_DIR) and AppUserModelID (DSH_PET_APP_ID),
- * 2) shows our plugin's tray icon/tooltip (DSH_PET_TRAY_ICON / DSH_PET_TRAY_TOOLTIP),
- * 3) labels the first context-menu item as「桌宠设置」in standalone mode.
+ * 2) sets Windows type:'toolbar' (WS_EX_TOOLWINDOW) so third-party docks (e.g. Lume) and Alt+Tab never show an Electron icon,
+ * 3) shows our plugin's tray icon/tooltip (DSH_PET_TRAY_ICON / DSH_PET_TRAY_TOOLTIP),
+ * 4) labels the first context-menu item as「桌宠设置」in standalone mode.
  * Never mutates anything under ~/.dsh.
  */
 function ensureSettingsMenuLabel(dshPetRoot) {
@@ -185,41 +186,60 @@ function ensureSettingsMenuLabel(dshPetRoot) {
     }
 
     const helperDir = join(dshPetRoot, 'runtime', 'electron-helper');
-    const patchMarker = join(helperDir, '.agy-patched-v2');
+    const patchMarker = join(helperDir, '.agy-patched-v3');
     if (existsSync(patchMarker)) return;
+    const windowsJs = join(helperDir, 'main', 'windows.js');
     const mainJs = join(helperDir, 'main.js');
     if (existsSync(mainJs)) {
       const src = readFileSync(mainJs, 'utf8');
       let next = src;
       const oldAppId = "app.setAppUserModelId(APP_MODE ? 'com.dsh.pet.app' : 'com.dsh.pet.helper');";
       const newAppId = "app.setAppUserModelId(process.env.DSH_PET_APP_ID || (APP_MODE ? 'com.dsh.pet.app' : 'com.dsh.pet.helper'));";
-      if (next.includes(oldAppId)) next = next.replace(oldAppId, newAppId);
+      if (!next.includes('DSH_PET_APP_ID') && next.includes(oldAppId)) next = next.replace(oldAppId, newAppId);
 
-      const oldUserData = "if (APP_MODE) app.setPath('userData', path.join(app.getPath('appData'), 'dsh-pet'));";
-      const newUserData = "if (process.env.DSH_PET_USER_DATA_DIR) app.setPath('userData', process.env.DSH_PET_USER_DATA_DIR);\nelse if (APP_MODE) app.setPath('userData', path.join(app.getPath('appData'), 'dsh-pet'));";
-      if (next.includes(oldUserData)) {
-        next = next.replace(oldUserData, newUserData);
-      } else if (!next.includes('DSH_PET_USER_DATA_DIR')) {
-        const setNameLine = "app.setName('dsh-pet-electron-helper');";
-        if (next.includes(setNameLine)) {
-          next = next.replace(
-            setNameLine,
-            setNameLine + "\nif (process.env.DSH_PET_USER_DATA_DIR) app.setPath('userData', process.env.DSH_PET_USER_DATA_DIR);"
-          );
+      if (!next.includes('DSH_PET_USER_DATA_DIR')) {
+        const oldUserData = "if (APP_MODE) app.setPath('userData', path.join(app.getPath('appData'), 'dsh-pet'));";
+        const newUserData = "if (process.env.DSH_PET_USER_DATA_DIR) app.setPath('userData', process.env.DSH_PET_USER_DATA_DIR);\nelse if (APP_MODE) app.setPath('userData', path.join(app.getPath('appData'), 'dsh-pet'));";
+        if (next.includes(oldUserData)) {
+          next = next.replace(oldUserData, newUserData);
+        } else {
+          const setNameLine = "app.setName('dsh-pet-electron-helper');";
+          if (next.includes(setNameLine)) {
+            next = next.replace(
+              setNameLine,
+              setNameLine + "\nif (process.env.DSH_PET_USER_DATA_DIR) app.setPath('userData', process.env.DSH_PET_USER_DATA_DIR);"
+            );
+          }
         }
       }
 
       // Legacy dsh-pet < 0.4.14 compatibility
+      if (!existsSync(windowsJs) && !next.includes("type: 'toolbar'") && next.includes('skipTaskbar: true,')) {
+        next = next.replace('skipTaskbar: true,', "skipTaskbar: true,\n      ...(process.platform === 'win32' ? { type: 'toolbar' } : {}),");
+      }
       const oldLine = "const OPEN_TARGET = process.env.DSH_PET_OPEN_TARGET === 'desktop' ? 'desktop' : 'site';";
       const newLine = "const OPEN_TARGET = process.env.DSH_PET_OPEN_TARGET === 'desktop' ? 'desktop' : (process.env.DSH_PET_SITE_URL || '').includes('/standalone-ai/') ? 'settings' : 'site';";
       if (next.includes(oldLine)) next = next.replace(oldLine, newLine);
       const oldTray = "const file = path.join(__dirname, '..', '..', 'assets', 'logo.png');";
       const newTray = "const file = process.env.DSH_PET_TRAY_ICON || path.join(__dirname, '..', '..', 'assets', 'logo.png');";
-      if (next.includes(oldTray)) next = next.replace(oldTray, newTray);
+      if (!next.includes('DSH_PET_TRAY_ICON') && next.includes(oldTray)) next = next.replace(oldTray, newTray);
       const oldTip = "tray.setToolTip('dsh-pet 桌面宠物');";
       const newTip = "tray.setToolTip(process.env.DSH_PET_TRAY_TOOLTIP || 'dsh-pet 桌面宠物');";
-      if (next.includes(oldTip)) next = next.replace(oldTip, newTip);
+      if (!next.includes('DSH_PET_TRAY_TOOLTIP') && next.includes(oldTip)) next = next.replace(oldTip, newTip);
       if (next !== src) writeFileSync(mainJs, next, 'utf8');
+    }
+
+    // dsh-pet >= 0.4.14 modular window options (WS_EX_TOOLWINDOW on Windows hides pet from Lume & other 3rd-party docks)
+    if (existsSync(windowsJs)) {
+      const src = readFileSync(windowsJs, 'utf8');
+      let next = src;
+      if (!next.includes("type: 'toolbar'") && next.includes('skipTaskbar: true,')) {
+        next = next.replace('skipTaskbar: true,', "skipTaskbar: true,\n      ...(process.platform === 'win32' ? { type: 'toolbar' } : {}),");
+      }
+      const oldWinIcon = "icon: path.join(helperDir, '..', '..', 'assets', 'logo.png'),";
+      const newWinIcon = "icon: process.env.DSH_PET_TRAY_ICON || path.join(helperDir, '..', '..', 'assets', 'logo.png'),";
+      if (!next.includes('DSH_PET_TRAY_ICON') && next.includes(oldWinIcon)) next = next.replace(oldWinIcon, newWinIcon);
+      if (next !== src) writeFileSync(windowsJs, next, 'utf8');
     }
 
     // dsh-pet >= 0.4.14 modular tray & menu
@@ -229,10 +249,10 @@ function ensureSettingsMenuLabel(dshPetRoot) {
       let next = src;
       const oldTray = "const file = path.join(helperDir, '..', '..', 'assets', 'logo.png');";
       const newTray = "const file = process.env.DSH_PET_TRAY_ICON || path.join(helperDir, '..', '..', 'assets', 'logo.png');";
-      if (next.includes(oldTray)) next = next.replace(oldTray, newTray);
+      if (!next.includes('DSH_PET_TRAY_ICON') && next.includes(oldTray)) next = next.replace(oldTray, newTray);
       const oldTip = "tray.setToolTip('dsh-pet 桌面宠物');";
       const newTip = "tray.setToolTip(process.env.DSH_PET_TRAY_TOOLTIP || 'dsh-pet 桌面宠物');";
-      if (next.includes(oldTip)) next = next.replace(oldTip, newTip);
+      if (!next.includes('DSH_PET_TRAY_TOOLTIP') && next.includes(oldTip)) next = next.replace(oldTip, newTip);
       if (next !== src) writeFileSync(trayJs, next, 'utf8');
     }
 
