@@ -98,20 +98,27 @@ function isPidAlive(pid) {
   }
 }
 
-function isAntigravityRunning() {
+function findAntigravityMainPid() {
   try {
     if (process.platform === 'win32') {
       const out = execFileSync(
-        'tasklist',
-        ['/FI', 'IMAGENAME eq Antigravity.exe', '/NH'],
-        { encoding: 'utf8', windowsHide: true, timeout: 3000 }
-      );
-      return out.toLowerCase().includes('antigravity.exe');
+        'powershell.exe',
+        [
+          '-NoProfile',
+          '-NonInteractive',
+          '-Command',
+          "Get-CimInstance Win32_Process -Filter \"Name='Antigravity.exe'\" | Where-Object { $_.CommandLine -notmatch '--type=|sidecar_sdk' } | Select-Object -First 1 -ExpandProperty ProcessId",
+        ],
+        { encoding: 'utf8', windowsHide: true, timeout: 4000 }
+      ).trim();
+      const pid = Number(out);
+      return Number.isInteger(pid) && pid > 0 ? pid : 0;
     }
-    execFileSync('pgrep', ['-f', 'Antigravity'], { stdio: 'ignore', timeout: 3000 });
-    return true;
+    const out = execFileSync('pgrep', ['-f', 'Antigravity'], { encoding: 'utf8', timeout: 3000 }).trim();
+    const first = Number(out.split(/\s+/)[0]);
+    return Number.isInteger(first) && first > 0 ? first : 0;
   } catch {
-    return process.platform === 'win32';
+    return 0;
   }
 }
 
@@ -441,6 +448,7 @@ async function main() {
       try { await dispose(); } catch {}
     }
     try {
+      server.closeAllConnections?.();
       await new Promise((resolve) => server.close(() => resolve()));
     } catch {}
     try {
@@ -633,7 +641,9 @@ async function main() {
   process.on('SIGINT', () => shutdown('SIGINT'));
   process.on('SIGTERM', () => shutdown('SIGTERM'));
 
-  // Auto-exit if plugin is uninstalled or Antigravity stays closed for 2 consecutive checks (~30s)
+  // Track Antigravity's main browser PID directly so exiting Antigravity closes the pet within ~2s
+  // (ignoring lingering sidecar_sdk Antigravity.exe processes, with zero per-tick subprocess overhead).
+  let trackedMainPid = findAntigravityMainPid();
   let missCount = 0;
   const watchTimer = setInterval(() => {
     if (!existsSync(join(PLUGIN_ROOT, 'plugin.json'))) {
@@ -641,16 +651,35 @@ async function main() {
       shutdown('plugin uninstalled');
       return;
     }
-    if (isAntigravityRunning()) {
+    if (trackedMainPid > 0) {
+      if (isPidAlive(trackedMainPid)) {
+        missCount = 0;
+        return;
+      }
+      // Tracked main process exited; re-probe once in case Antigravity restarted under a new PID
+      const nextPid = findAntigravityMainPid();
+      if (nextPid > 0) {
+        trackedMainPid = nextPid;
+        missCount = 0;
+        return;
+      }
+      clearInterval(watchTimer);
+      shutdown('Antigravity exited');
+      return;
+    }
+    // No main PID captured yet at startup; re-probe and exit if Antigravity isn't running
+    const foundPid = findAntigravityMainPid();
+    if (foundPid > 0) {
+      trackedMainPid = foundPid;
       missCount = 0;
     } else {
       missCount += 1;
-      if (missCount >= 2) {
+      if (missCount >= 3) {
         clearInterval(watchTimer);
         shutdown('Antigravity exited');
       }
     }
-  }, 15000);
+  }, 2000);
   watchTimer.unref();
 
   logger.info(`Antigravity gemini-pet host listening on http://127.0.0.1:${actualPort}`);
