@@ -22,5 +22,20 @@ SOFTWARE.
 
 ---
 
-Third-party notice:
-This plugin runs on top of the `dsh-pet` desktop pet engine (https://github.com/PC2005-cloud/dsh-pet, MIT License).
+## Dual-Track Licensing & Third-Party Notices
+
+The MIT License above applies **ONLY** to the Antigravity adapter code, packaging metadata, and documentation in this repository (`scripts/`, `skills/`, `plugin.json`, `hooks.json`, `package.json`, `README.md`, `LICENSING.md`). It **EXPLICITLY EXCLUDES** all character artwork, preview screenshots, icons, animations, and character persona/dialogue strings (`assets/logo.png`, `docs/images/character.png`, `docs/images/hero-banner.png`, `docs/images/showcase-animations.png`, and character prompts/dialogues in `assets/default-config.jsonc`). See `LICENSING.md` for full details.
+
+1. **Desktop Pet Engine — `PC2005-cloud/dsh-pet`**
+   - Upstream: https://github.com/PC2005-cloud/dsh-pet
+   - Copyright (c) 2026 PC2005-cloud
+   - Engine code is licensed under the MIT License.
+
+2. **Gemini Catgirl Character, Animations & Persona Assets — `thiuain/dsh-pet-gemini-v3`**
+   - Upstream: https://github.com/thiuain/dsh-pet-gemini-v3
+   - Author: `thiuain` (Copyright (c) 2026 thiuain)
+   - Visual assets, transparent `.webm` animations, and character persona/dialogue configurations are licensed strictly under **Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International (CC BY-NC-SA 4.0)** — attribution required, **strictly non-commercial**, share-alike.
+   - The 69 `.webm` animation files are not bundled in this repository and must be obtained directly from the upstream repository under its license terms.
+
+3. **Ecosystem Acknowledgment — `deepseek-ai/DeepSeek-Harness`**
+   - Upstream: https://github.com/deepseek-ai/deepseek-harness

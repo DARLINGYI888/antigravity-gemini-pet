@@ -11,7 +11,8 @@
 *A standalone Google Antigravity desktop pet plugin featuring a Gemini catgirl with 69 transparent animations, live Antigravity remaining quota (6-tier star-jar), native `WorkStatusStore` hooks, and an all-in-one Settings Center.*
 
 <p>
-  <a href="https://github.com/DARLINGYI888/antigravity-gemini-pet/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-MIT-a855f7?style=flat-square" alt="License: MIT" /></a>
+  <a href="https://github.com/DARLINGYI888/antigravity-gemini-pet/blob/main/LICENSE"><img src="https://img.shields.io/badge/Code-MIT-a855f7?style=flat-square" alt="Code License: MIT" /></a>
+  <a href="https://github.com/DARLINGYI888/antigravity-gemini-pet/blob/main/LICENSING.md"><img src="https://img.shields.io/badge/Assets-CC%20BY--NC--SA%204.0-f97316?style=flat-square" alt="Assets License: CC BY-NC-SA 4.0" /></a>
   <img src="https://img.shields.io/badge/Node.js-%3E%3D22.12.0-339933?style=flat-square&logo=node.js&logoColor=white" alt="Node.js >= 22.12.0" />
   <img src="https://img.shields.io/badge/Antigravity-Native%20Plugin-ec4899?style=flat-square" alt="Antigravity Native Plugin" />
   <img src="https://img.shields.io/badge/Animations-69%20WebM%20Alpha-6366f1?style=flat-square" alt="69 Animations" />
@@ -176,10 +177,12 @@ cd ~/.gemini/config/plugins/gemini-pet
 npm install
 ```
 
-> 💡 **复用提示**：如果本机已安装过 DeepSeek Harness 的 `dsh-pet`（位于 `~/.dsh`），可跳过 `npm install`，插件会自动探测并复用 `~/.dsh` 下的 Electron 与核心运行时。
+> 💡 **与 DSH 完全隔离**：如果本机已安装 DeepSeek Harness（`~/.dsh`），可跳过 `npm install`——首次启动时插件会自动将引擎运行时克隆到隔离目录 `~/.agy-gemini-pet/runtime/dsh-pet` 并使用独立的 `~/.agy-gemini-pet/electron-profile` 与 Windows `AppUserModelID`，绝不修改 `~/.dsh` 内文件，与 DSH 原版桌宠共存零冲突。
 
-### 2. 放置小猫娘透明动画素材
-将小猫娘 `.webm` 动画文件放入以下目录（或通过符号链接 / NTFS Junction 挂载）：
+### 2. 获取并放置小猫娘 69 组透明动画素材
+小猫娘角色形象与 69 组 `640×360` VP9-Alpha `.webm` 透明动画来自社区扩展包 **[`thiuain/dsh-pet-gemini-v3`](https://github.com/thiuain/dsh-pet-gemini-v3)**（由 `thiuain` 制作，素材采用 **CC BY-NC-SA 4.0 · 禁止商用**）。
+
+请从 [`thiuain/dsh-pet-gemini-v3`](https://github.com/thiuain/dsh-pet-gemini-v3) 下载仓库或 Release 包，将其 `pet/gemini-animation/` 下的 69 个 `.webm` 文件**独立复制**到以下目录（请勿与 `~/.dsh/dsh-pet/pet/` 共享或保留 `gemini-config.jsonc` 在 `~/.dsh` 中，以免打开 DSH 时重复出现多只桌宠）：
 ```text
 ~/.agy-gemini-pet/dsh-pet/main-animation/webm/
 ```
@@ -220,9 +223,9 @@ node scripts/hook.mjs stop                      # 优雅关闭小猫娘宿主与
 
 | 路径 / 变量 | 说明 | 默认值 |
 | --- | --- | --- |
-| `DSH_HOME` | 独立配置、运行时清单与本地 AI 设置目录 | `~/.agy-gemini-pet` |
-| `DSH_PET_INDEX` | 手动指定底层 `dsh-pet/lib/index.js` 路径 | 自动探测 `node_modules` / `DSH_HOME` / `~/.dsh` |
-| `DSH_PET_ELECTRON_PATH` | 手动指定 Electron 可执行文件路径 | 自动探测 `~/.dsh/electron` / `~/.agy-gemini-pet/electron` |
+| `DSH_HOME` | 独立配置、运行时、Electron Profile 与本地 AI 目录 | `~/.agy-gemini-pet` |
+| `DSH_PET_INDEX` | 手动指定底层 `dsh-pet/lib/index.js` 路径 | 优先 `~/.agy-gemini-pet/runtime/dsh-pet`，缺省自动克隆隔离副本 |
+| `DSH_PET_ELECTRON_PATH` | 手动指定 Electron 可执行文件路径 | 优先 `~/.agy-gemini-pet/electron`，缺省回落 `~/.dsh/electron` |
 | `DSH_PET_ID` | CLI 点播动画或气泡的目标宠物 ID | `main` |
 | 监听端口 | 仅监听 `127.0.0.1` 回环地址，自动顺延避让 | `3090`（最多顺延 25 个端口） |
 
@@ -273,8 +276,15 @@ node scripts/hook.mjs stop                      # 优雅关闭小猫娘宿主与
 
 ---
 
-## 🙏 致谢与许可
+## 🙏 致谢、素材来源与双轨许可
 
-- 本项目采用 **[MIT License](LICENSE)** 开源。
-- 底层桌面宠物渲染与状态机引擎复用自开源项目 **[PC2005-cloud/dsh-pet](https://github.com/PC2005-cloud/dsh-pet)**（MIT License）。
-- 本项目为社区独立适配插件，与 Google Antigravity 官方无隶属关系。
+本项目采用 **代码与素材分离的双轨许可机制**（详见 [**`LICENSING.md`**](LICENSING.md)）：
+
+- **适配层代码（MIT License）**：根目录 [`LICENSE`](LICENSE)（MIT）**仅适用于**本仓库的 Antigravity 插件适配脚本、配置清单与文档（`scripts/`、`skills/`、`plugin.json`、`hooks.json`、`package.json`、`README.md` 等），**明确排除**下述所有视觉、动画与角色台词资产。
+- **小猫娘角色形象、69 组透明动画与台词配置（CC BY-NC-SA 4.0 · 严禁商用）**：
+  - 源自 **[`thiuain/dsh-pet-gemini-v3`](https://github.com/thiuain/dsh-pet-gemini-v3)**（作者：**`thiuain`**，v3.0.1 极简低特效沙盒版）。
+  - 本仓库中基于该扩展包制作的预览图/图标（`assets/logo.png`、`docs/images/character.png`、`docs/images/hero-banner.png`、`docs/images/showcase-animations.png`）及 `assets/default-config.jsonc` 中的角色人设与台词文案，均严格遵循上游 [**CC BY-NC-SA 4.0**](https://creativecommons.org/licenses/by-nc-sa/4.0/deed.zh-hans) 协议（**署名 `thiuain` · 严禁商用 · 相同方式共享**），且本仓库未打包分发 69 个 `.webm` 动画文件，请前往上游仓库按其许可获取。
+- **底层桌面宠物引擎致谢（MIT License）**：
+  - 桌宠渲染、物理引擎、状态机与 Electron Helper 核心源自 **[`PC2005-cloud/dsh-pet`](https://github.com/PC2005-cloud/dsh-pet)**（`Copyright (c) 2026 PC2005-cloud`，代码 MIT；本仓库未夹带上游蓝毛小女仆/大肥鱼素材），原始宿主生态致谢 **[`deepseek-ai/DeepSeek-Harness`](https://github.com/deepseek-ai/deepseek-harness)**。
+- **商标与非官方免责声明**：
+  - `Gemini` 及 `Google Antigravity` 商标归 Google LLC 所有；本项目为社区非官方非商业粉丝二创与插件适配，与 Google LLC、DeepSeek 及上游作者无隶属或赞助关系。如任何原作者或权利方认为存在不当之处，请提 Issue，我们将第一时间配合处理或移除。
